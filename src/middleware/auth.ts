@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { jwtVerify } from 'jose';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { env } from '../config/env';
 import { UnauthorizedError } from '../shared/errors/AppError';
 
@@ -23,7 +23,23 @@ declare global {
   }
 }
 
-const encodedSecret = new TextEncoder().encode(env.SUPABASE_JWT_SECRET);
+/**
+ * Supabase projects now default to asymmetric (ES256) signing keys, verified
+ * against the project's public JWKS endpoint — there is no shared secret to
+ * configure for this path, and `jose` handles fetching/caching/rotating the
+ * keys itself. This is the primary verification path.
+ */
+const remoteJwks = createRemoteJWKSet(new URL(`${env.SUPABASE_URL}/auth/v1/.well-known/jwks.json`));
+
+/**
+ * Test-only fallback: integration tests can't sign a token with Supabase's
+ * private key, so `testAuth.ts` mints an HS256 token with this shared
+ * secret instead. This branch is only reachable when NODE_ENV=test (set
+ * exclusively by jest.setup.ts), never in dev/production — see
+ * docs/development.md for legacy HS256 projects, which would also use this
+ * secret-based path instead of JWKS.
+ */
+const hmacSecret = new TextEncoder().encode(env.SUPABASE_JWT_SECRET);
 
 function extractBearerToken(authorizationHeader: string | undefined): string {
   if (!authorizationHeader?.startsWith('Bearer ')) {
@@ -45,9 +61,11 @@ function extractBearerToken(authorizationHeader: string | undefined): string {
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   try {
     const token = extractBearerToken(req.headers.authorization);
-    const { payload } = await jwtVerify<SupabaseAccessTokenClaims>(token, encodedSecret, {
-      issuer: `${env.SUPABASE_URL}/auth/v1`,
-    });
+    const verifyOptions = { issuer: `${env.SUPABASE_URL}/auth/v1` };
+    const { payload } =
+      process.env.NODE_ENV === 'test'
+        ? await jwtVerify<SupabaseAccessTokenClaims>(token, hmacSecret, verifyOptions)
+        : await jwtVerify<SupabaseAccessTokenClaims>(token, remoteJwks, verifyOptions);
 
     if (!payload.sub) {
       throw new UnauthorizedError('Token missing subject claim');

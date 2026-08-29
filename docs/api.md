@@ -11,8 +11,8 @@ Authorization: Bearer <supabase-access-token>
 ```
 
 The token is a JWT issued by Supabase Auth on sign-in. The server verifies
-it (`middleware/auth.ts`) using `SUPABASE_JWT_SECRET` and attaches
-`req.auth.userId` (the token's `sub` claim). Every service/repository call
+it (`middleware/auth.ts`) against the project's public JWKS endpoint and
+attaches `req.auth.userId` (the token's `sub` claim). Every service/repository call
 uses this value — a `userId` field in a request body is always ignored for
 ownership purposes; you cannot act on another user's data by passing their
 id in the payload.

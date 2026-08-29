@@ -6,7 +6,11 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   SUPABASE_URL: z.string().url('SUPABASE_URL must be a valid URL'),
-  SUPABASE_JWT_SECRET: z.string().min(1, 'SUPABASE_JWT_SECRET is required'),
+  // Only used for test-token signing (see middleware/auth.ts) and for
+  // legacy Supabase projects still on HS256 shared-secret signing. Modern
+  // projects verify against the project's public JWKS instead, so this is
+  // optional in dev/production.
+  SUPABASE_JWT_SECRET: z.string().default('unused-in-jwks-mode'),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')

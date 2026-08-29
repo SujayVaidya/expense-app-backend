@@ -12,7 +12,7 @@
 
 ```bash
 cp .env.example .env
-# edit .env: DATABASE_URL, SUPABASE_URL, SUPABASE_JWT_SECRET
+# edit .env: DATABASE_URL, SUPABASE_URL
 
 npm install
 npm run prisma:migrate     # creates the database schema
@@ -26,12 +26,20 @@ npm run dev                  # starts the API on PORT (default 4000) with auto-r
 
 In the Supabase dashboard: **Project Settings → API**.
 
-- `SUPABASE_URL` — the "Project URL".
-- `SUPABASE_JWT_SECRET` — under "JWT Settings" ("Legacy JWT Secret"). The
-  API verifies tokens with this shared secret (HS256). If your project only
-  exposes asymmetric (JWKS) signing keys, you'll need to switch
-  `middleware/auth.ts` to `jose`'s `createRemoteJWKSet` instead — see the
-  comment there.
+- `SUPABASE_URL` — the "Project URL" (**Project Settings → API**).
+
+That's it — the API verifies tokens against the project's public JWKS
+endpoint (`${SUPABASE_URL}/auth/v1/.well-known/jwks.json`), which is how
+Supabase projects sign tokens by default (asymmetric ES256 keys) as of
+this writing. No shared secret needed for that path.
+
+If your project is old enough to still use **legacy HS256 signing**
+("JWT Settings → Legacy JWT Secret" is present and non-empty in the
+dashboard), set `SUPABASE_JWT_SECRET` to that value — `middleware/auth.ts`
+falls back to it in `NODE_ENV=test` only; for a legacy HS256 project in
+dev/production you'd need to swap the `key` selection in `requireAuth` to
+always use `hmacSecret`. Check which mode your project is in by curling its
+JWKS endpoint: an empty `{"keys":[]}` means legacy/HS256-only.
 
 The web/mobile clients additionally need `SUPABASE_ANON_KEY` — see each
 app's own `.env.example`.
