@@ -57,6 +57,16 @@ dashboardRouter.get(
 );
 
 dashboardRouter.get(
+  '/income-expense-trend',
+  asyncHandler(async (req, res) => {
+    const userId = getAuthenticatedUserId(req);
+    const { months } = trendQuerySchema.parse(req.query);
+    const trend = await dashboardService.getIncomeExpenseTrend(userId, months);
+    sendData(res, 200, trend);
+  }),
+);
+
+dashboardRouter.get(
   '/debt',
   asyncHandler(async (req, res) => {
     const userId = getAuthenticatedUserId(req);

@@ -122,6 +122,46 @@ export async function getDebtTrend(userId: string, months: number): Promise<Debt
   });
 }
 
+export interface IncomeExpenseTrendPoint {
+  year: number;
+  month: number;
+  income: string;
+  netExpenses: string;
+  savings: string;
+}
+
+/** Income vs. expenses at each of the last `months` months, oldest first — powers the "Income vs Expenses by month" chart. */
+export async function getIncomeExpenseTrend(
+  userId: string,
+  months: number,
+): Promise<IncomeExpenseTrendPoint[]> {
+  const now = new Date();
+  const currentYear = now.getUTCFullYear();
+  const currentMonth = now.getUTCMonth() + 1;
+
+  const offsets = Array.from({ length: months }, (_, i) => months - 1 - i);
+  const monthsAsc = offsets.map((offset) => shiftMonth(currentYear, currentMonth, -offset));
+  const summaries = await Promise.all(
+    monthsAsc.map(({ year, month }) => {
+      const { monthStart, monthEnd } = resolveMonthBoundaries(year, month);
+      return dashboardRepository
+        .getMonthlyTransactionTotals(userId, monthStart, monthEnd)
+        .then(calculateMonthlySummary);
+    }),
+  );
+
+  return monthsAsc.map(({ year, month }, index) => {
+    const summary = summaries[index]!;
+    return {
+      year,
+      month,
+      income: summary.income.toString(),
+      netExpenses: summary.netExpenses.toString(),
+      savings: summary.savings.toString(),
+    };
+  });
+}
+
 export async function getCreditUtilization(userId: string) {
   const cards = await creditCardsService.listCreditCards(userId);
   return cards.map((card) => ({

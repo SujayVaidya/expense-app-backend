@@ -128,5 +128,6 @@ List endpoints that can grow unbounded (`GET /transactions`) accept
 | GET | `/dashboard/category-spending` | query: `year`, `month`. Expense total per category for that month |
 | GET | `/dashboard/net-worth` | query: `date` (optional, defaults to now) — assets/liabilities/net worth as of that date |
 | GET | `/dashboard/net-worth/trend` | query: `months` (default 6, max 36) — net worth at each of the last N month-ends |
+| GET | `/dashboard/income-expense-trend` | query: `months` — income/net expenses/savings for each of the last N months (powers the "Income vs Expenses by month" chart) |
 | GET | `/dashboard/debt` | query: `months` — total debt (credit card + loan) at each of the last N month-ends |
 | GET | `/dashboard/credit-utilization` | current utilization snapshot per credit card |
