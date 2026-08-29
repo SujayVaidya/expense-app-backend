@@ -1,0 +1,195 @@
+// Personal Finance API — Prisma schema
+//
+// Money convention: every monetary column is stored as BigInt minor units
+// (e.g. paise for INR — ₹1 = 100). Never store money as Float/Decimal.
+// See docs/financial-rules.md for the full accounting model.
+//
+// Ownership: userId is always the Supabase Auth user id (uuid, text). There is
+// no local `users` table — Supabase is the source of truth for identity. Every
+// query MUST be scoped by userId taken from the verified JWT, never from the
+// request body.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountType {
+  BANK
+  CREDIT_CARD
+  CASH
+  LOAN
+  INVESTMENT
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  DEBT_PAYMENT
+  REFUND
+}
+
+enum CategoryType {
+  INCOME
+  EXPENSE
+}
+
+model Account {
+  id             String      @id @default(uuid())
+  userId         String
+  name           String
+  type           AccountType
+  institution    String?
+  currency       String      @default("INR")
+  /// Opening balance in minor units (paise), signed.
+  openingBalance BigInt      @default(0)
+  isActive       Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  transactions     Transaction[]
+  transfersFrom    Transfer[]    @relation("TransferFromAccount")
+  transfersTo      Transfer[]    @relation("TransferToAccount")
+  creditCard       CreditCard?
+  loan             Loan?
+
+  @@index([userId])
+  @@index([userId, isActive])
+  @@index([userId, type])
+}
+
+model Category {
+  id        String       @id @default(uuid())
+  /// null userId = a system/global category available to every user.
+  userId    String?
+  name      String
+  parentId  String?
+  type      CategoryType
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  parent       Category?     @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children     Category[]    @relation("CategoryHierarchy")
+  transactions Transaction[]
+
+  @@index([userId])
+  @@index([parentId])
+}
+
+model Transfer {
+  id            String   @id @default(uuid())
+  userId        String
+  fromAccountId String
+  toAccountId   String
+  /// Always positive, minor units.
+  amount        BigInt
+  transferDate  DateTime
+  description   String?
+  createdAt     DateTime @default(now())
+
+  fromAccount  Account       @relation("TransferFromAccount", fields: [fromAccountId], references: [id])
+  toAccount    Account       @relation("TransferToAccount", fields: [toAccountId], references: [id])
+  transactions Transaction[]
+
+  @@index([userId])
+  @@index([fromAccountId])
+  @@index([toAccountId])
+}
+
+model Transaction {
+  id              String           @id @default(uuid())
+  userId          String
+  accountId       String
+  type            TransactionType
+  /// Always positive, minor units. Direction/sign is derived from `type`
+  /// (and, for TRANSFER, from whether this account is the transfer's
+  /// fromAccount or toAccount) — see docs/financial-rules.md.
+  amount          BigInt
+  transactionDate DateTime
+  description     String?
+  merchant        String?
+  categoryId      String?
+  notes           String?
+  /// Set only when type = TRANSFER. Links the two legs of one transfer.
+  transferId      String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  account     Account      @relation(fields: [accountId], references: [id])
+  category    Category?    @relation(fields: [categoryId], references: [id])
+  transfer    Transfer?    @relation(fields: [transferId], references: [id])
+  loanPayment LoanPayment?
+
+  @@index([userId])
+  @@index([accountId])
+  @@index([userId, transactionDate])
+  @@index([categoryId])
+  @@index([userId, type])
+  @@index([transferId])
+}
+
+model CreditCard {
+  id                       String   @id @default(uuid())
+  accountId                String   @unique
+  /// Minor units.
+  creditLimit              BigInt
+  /// Day of month (1-31) the statement is generated.
+  statementDate            Int
+  /// Day of month (1-31) payment is due.
+  paymentDueDate           Int
+  /// Percentage (0-100) of outstanding used as minimum payment, if applicable.
+  minimumPaymentPercentage Int?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  account Account @relation(fields: [accountId], references: [id])
+
+  @@index([accountId])
+}
+
+model Loan {
+  id                 String   @id @default(uuid())
+  accountId          String   @unique
+  lender             String
+  /// Minor units.
+  originalPrincipal  BigInt
+  /// Annual nominal interest rate, percent, e.g. 9.500.
+  interestRate       Decimal  @db.Decimal(6, 3)
+  tenureMonths       Int
+  /// Minor units.
+  emiAmount           BigInt
+  /// Day of month (1-31) EMI is debited.
+  emiDay             Int
+  startDate          DateTime
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  account  Account       @relation(fields: [accountId], references: [id])
+  payments LoanPayment[]
+
+  @@index([accountId])
+}
+
+model LoanPayment {
+  id            String   @id @default(uuid())
+  loanId        String
+  /// Linked DEBT_PAYMENT transaction, when the payment was recorded via the ledger.
+  transactionId String?  @unique
+  paymentDate   DateTime
+  /// Minor units.
+  principal     BigInt
+  /// Minor units.
+  interest      BigInt
+  createdAt     DateTime @default(now())
+
+  loan        Loan         @relation(fields: [loanId], references: [id])
+  transaction Transaction? @relation(fields: [transactionId], references: [id])
+
+  @@index([loanId])
+}
